@@ -1,0 +1,10 @@
+{
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "explicit"
+  },
+  "typescript.tsserver.maxTsServerMemory": 4096,
+  "files.exclude": {
+    "**/.next": true
+  }
+}

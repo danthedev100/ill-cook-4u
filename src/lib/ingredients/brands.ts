@@ -1,0 +1,17 @@
+export const BRAND_CANDIDATES = [
+  "hellmann's",
+  "hellmanns",
+  "kirkland",
+  "heinz",
+  "knorr",
+  "mccormick",
+  "lipton",
+  "campbell's",
+  "campbells",
+  "kerrygold",
+  "land o lakes",
+  "oreo",
+  "barilla",
+  "del monte",
+  "goya",
+];
