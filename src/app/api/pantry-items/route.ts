@@ -6,7 +6,9 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 const createSchema = z.object({
   canonical_name: z.string().min(1),
   qualifiers_hash: z.string().min(1),
-  qualifiers_json: z.record(z.union([z.string(), z.boolean()])).default({}),
+  qualifiers_json: z
+    .record(z.string(), z.union([z.string(), z.boolean()]))
+    .default({}),
   unit_norm: z.string().nullable().optional(),
   quantity_on_hand: z.number().nullable().optional(),
 });

@@ -58,12 +58,12 @@ function parseServings(value: unknown) {
   return null;
 }
 
-function parseAuthor(value: unknown) {
+function parseAuthor(value: unknown): string | null {
   if (typeof value === "string") return value.trim();
   if (Array.isArray(value)) {
-    const names = value
+    const names: string[] = value
       .map((item) => parseAuthor(item))
-      .filter((name): name is string => Boolean(name));
+      .filter((name): name is string => typeof name === "string" && name.length > 0);
     return names.length ? names.join(", ") : null;
   }
   if (value && typeof value === "object") {

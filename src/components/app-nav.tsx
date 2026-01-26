@@ -35,7 +35,7 @@ export function AppNav() {
           <Link href="/recipes" className="text-sm font-semibold text-amber-900">
             Recipes
           </Link>
-          <Link href="/shopping-list" className="text-sm font-semibold text-amber-900">
+          <Link href="/shopping-lists" className="text-sm font-semibold text-amber-900">
             Shopping List
           </Link>
           <Link href="/settings" className="text-sm font-semibold text-amber-900">

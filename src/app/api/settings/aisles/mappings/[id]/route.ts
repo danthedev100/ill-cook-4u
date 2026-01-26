@@ -10,8 +10,9 @@ const updateSchema = z.object({
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const supabase = await createSupabaseServerClient();
   const {
     data: { session },
@@ -29,7 +30,7 @@ export async function PATCH(
   const { data, error } = await supabase
     .from("aisle_mappings")
     .update(parsed.data)
-    .eq("id", params.id)
+    .eq("id", id)
     .eq("user_id", session.user.id)
     .select("id, canonical_name, aisle_id, confidence, source")
     .single();
@@ -43,8 +44,9 @@ export async function PATCH(
 
 export async function DELETE(
   _request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const supabase = await createSupabaseServerClient();
   const {
     data: { session },
@@ -56,7 +58,7 @@ export async function DELETE(
   const { error } = await supabase
     .from("aisle_mappings")
     .delete()
-    .eq("id", params.id)
+    .eq("id", id)
     .eq("user_id", session.user.id);
 
   if (error) {

@@ -34,10 +34,11 @@ export default async function SharedRecipePage({ params }: SharePageProps) {
     );
   }
 
+  const recipeId = recipe.id;
   const { data: ingredients } = await supabase
     .from("recipe_ingredients")
     .select("id, raw_text, original_text, name, quantity, unit, order_index")
-    .eq("recipe_id", recipe.id)
+    .eq("recipe_id", recipeId)
     .order("order_index");
 
   const { data: steps } = await supabase
@@ -91,7 +92,7 @@ export default async function SharedRecipePage({ params }: SharePageProps) {
       .select(
         "raw_text, original_text, name, quantity, unit, section, order_index, quantity_value, quantity_min, quantity_max, unit_norm, canonical_name, qualifiers_json, brand_candidate, parse_confidence"
       )
-      .eq("recipe_id", recipe.id);
+      .eq("recipe_id", recipeId);
 
     if (sourceIngredients && sourceIngredients.length > 0) {
       await client.from("recipe_ingredients").insert(
@@ -105,7 +106,7 @@ export default async function SharedRecipePage({ params }: SharePageProps) {
     const { data: sourceSteps } = await client
       .from("recipe_steps")
       .select("content, timer_seconds, order_index")
-      .eq("recipe_id", recipe.id);
+      .eq("recipe_id", recipeId);
 
     if (sourceSteps && sourceSteps.length > 0) {
       await client.from("recipe_steps").insert(

@@ -6,15 +6,18 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 const updateSchema = z.object({
   canonical_name: z.string().min(1).optional(),
   qualifiers_hash: z.string().min(1).optional(),
-  qualifiers_json: z.record(z.union([z.string(), z.boolean()])).optional(),
+  qualifiers_json: z
+    .record(z.string(), z.union([z.string(), z.boolean()]))
+    .optional(),
   unit_norm: z.string().nullable().optional(),
   quantity_on_hand: z.number().nullable().optional(),
 });
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const supabase = await createSupabaseServerClient();
   const {
     data: { session },
@@ -33,7 +36,7 @@ export async function PATCH(
   const { data, error } = await supabase
     .from("pantry_items")
     .update(parsed.data)
-    .eq("id", params.id)
+    .eq("id", id)
     .select("*")
     .single();
 

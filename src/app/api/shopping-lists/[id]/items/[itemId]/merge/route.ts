@@ -36,7 +36,7 @@ export async function POST(
     .select(
       "id, shopping_list_id, canonical_name, qualifiers_hash, qualifiers_json, unit_norm, quantity_total, status, aisle_id"
     )
-    .in("id", [params.itemId, parsed.data.target_item_id])
+    .in("id", [itemId, parsed.data.target_item_id])
     .eq("shopping_list_id", id);
 
   if (error || !items || items.length !== 2) {

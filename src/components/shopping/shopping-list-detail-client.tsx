@@ -262,7 +262,7 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
               {isRebuilding ? "Rebuilding..." : "Rebuild"}
             </Button>
             <Button
-              variant="outline"
+              variant="secondary"
               onClick={async () => {
                 await fetch(`/api/shopping-lists/${listId}`, {
                   method: "PATCH",

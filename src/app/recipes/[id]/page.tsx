@@ -1,5 +1,7 @@
-import { requireUser } from "@/lib/supabase/server";
+import { notFound } from "next/navigation";
+
 import { RecipeDetailClient } from "@/app/recipes/[id]/recipe-detail-client";
+import { requireUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +17,11 @@ export default async function RecipePage({ params }: RecipePageProps) {
     .from("profiles")
     .select("preferences")
     .single();
-  const unitPreference =
-    (profile?.preferences as { unit_preference?: string } | null)?.unit_preference ?? "metric";
+  const storedPreference = (
+    profile?.preferences as { unit_preference?: unknown } | null
+  )?.unit_preference;
+  const unitPreference: "metric" | "imperial" =
+    storedPreference === "imperial" ? "imperial" : "metric";
 
   const { data: recipe, error } = await supabase
     .from("recipes")
@@ -37,15 +42,7 @@ export default async function RecipePage({ params }: RecipePageProps) {
   }
 
   if (!recipe) {
-    return (
-      <main className="mx-auto max-w-3xl px-6 py-10">
-        <h1 className="font-display text-3xl text-amber-950">Recipe not found</h1>
-        <p className="mt-3 text-sm text-amber-700">
-          No recipe matched this id in the current session.
-        </p>
-        <p className="mt-2 text-xs text-amber-600">Recipe id: {id}</p>
-      </main>
-    );
+    notFound();
   }
 
   const { data: ingredients } = await supabase
