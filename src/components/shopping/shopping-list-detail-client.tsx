@@ -1,9 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
+import {
+  applyStatusChange,
+  filterShoppingItems,
+  popUndo,
+  recordUndo,
+  sortShoppingItems,
+  type StatusUndoAction,
+} from "@/lib/shopping/shopping-mode";
 
 const STATUSES = ["needed", "optional", "have", "bought"] as const;
 
@@ -69,6 +77,12 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
   const [hidePantry, setHidePantry] = useState(false);
   const [shoppingMode, setShoppingMode] = useState(false);
   const [isRebuilding, setIsRebuilding] = useState(false);
+  const [undoStack, setUndoStack] = useState<StatusUndoAction[]>([]);
+  const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
+  const [autoAdvance, setAutoAdvance] = useState(false);
+  const [lastFocusedId, setLastFocusedId] = useState<string | null>(null);
+  const filterRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -93,6 +107,13 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
     fetchData();
   }, [fetchData]);
 
+  useEffect(() => {
+    if (shoppingMode) {
+      setHidePantry(true);
+      setShowOptional(false);
+    }
+  }, [shoppingMode]);
+
   const aisleMap = useMemo(() => {
     const map = new Map<string, string>();
     aisles.forEach((aisle) => map.set(aisle.id, aisle.name));
@@ -109,30 +130,54 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
     return map;
   }, [sources]);
 
-  const filteredItems = useMemo(() => {
-    return items.filter((item) => {
-      if (hidePantry && item.status === "have") return false;
-      if (!showOptional && item.status === "optional") return false;
-      return true;
-    });
-  }, [items, hidePantry, showOptional]);
+  const filteredItems = useMemo(
+    () =>
+      filterShoppingItems(items, {
+        hidePantry,
+        showOptional,
+        shoppingMode,
+      }),
+    [items, hidePantry, showOptional, shoppingMode]
+  );
+
+  const sortedItems = useMemo(
+    () => sortShoppingItems(filteredItems, aisles),
+    [filteredItems, aisles]
+  );
 
   const grouped = useMemo(() => {
-    const result: Record<string, Record<ShoppingStatus, ShoppingItem[]>> = {};
-    filteredItems.forEach((item) => {
+    const result = new Map<string, Record<ShoppingStatus, ShoppingItem[]>>();
+    sortedItems.forEach((item) => {
       const aisleName = item.aisle_id ? aisleMap.get(item.aisle_id) ?? "Other" : "Other";
-      if (!result[aisleName]) {
-        result[aisleName] = {
+      if (!result.has(aisleName)) {
+        result.set(aisleName, {
           needed: [],
           optional: [],
           have: [],
           bought: [],
-        };
+        });
       }
-      result[aisleName][item.status].push(item);
+      result.get(aisleName)![item.status].push(item);
     });
     return result;
-  }, [filteredItems, aisleMap]);
+  }, [sortedItems, aisleMap]);
+
+  const orderedAisles = useMemo(() => {
+    const sortedAisles = [...aisles].sort((a, b) => {
+      const orderA = a.sort_order ?? 9999;
+      const orderB = b.sort_order ?? 9999;
+      if (orderA !== orderB) return orderA - orderB;
+      return a.name.localeCompare(b.name);
+    });
+    const names = sortedAisles.map((aisle) => aisle.name);
+    if (grouped.has("Other") && !names.includes("Other")) {
+      names.push("Other");
+    }
+    grouped.forEach((_value, key) => {
+      if (!names.includes(key)) names.push(key);
+    });
+    return names;
+  }, [aisles, grouped]);
 
   const lastRebuilt = useMemo(() => {
     if (items.length === 0) return null;
@@ -140,7 +185,11 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
     return new Date(Math.max(...timestamps)).toLocaleString();
   }, [items]);
 
-  const neededCount = filteredItems.filter((item) => item.status === "needed").length;
+  const neededIds = useMemo(
+    () => sortedItems.filter((item) => item.status === "needed").map((item) => item.id),
+    [sortedItems]
+  );
+  const neededCount = neededIds.length;
 
   const handleRebuild = async () => {
     setIsRebuilding(true);
@@ -152,19 +201,41 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
     }
   };
 
-  const handleStatusToggle = async (item: ShoppingItem, nextStatus: ShoppingStatus) => {
-    setItems((prev) =>
-      prev.map((row) => (row.id === item.id ? { ...row, status: nextStatus } : row))
-    );
+  const handleStatusToggle = async (
+    item: ShoppingItem,
+    nextStatus: ShoppingStatus,
+    options: { recordUndo?: boolean; focusNext?: boolean } = {}
+  ) => {
+    const { recordUndo: shouldRecordUndo = true, focusNext = false } = options;
+    setItems((prev) => applyStatusChange(prev, item.id, nextStatus));
+    if (shouldRecordUndo) {
+      setUndoStack((prev) =>
+        recordUndo(prev, {
+          id: item.id,
+          previousStatus: item.status,
+          nextStatus,
+        })
+      );
+    }
     const response = await fetch(`/api/shopping-lists/${listId}/items/${item.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: nextStatus }),
     });
     if (!response.ok) {
-      setItems((prev) =>
-        prev.map((row) => (row.id === item.id ? { ...row, status: item.status } : row))
-      );
+      setItems((prev) => applyStatusChange(prev, item.id, item.status));
+      if (shouldRecordUndo) {
+        setUndoStack((prev) => prev.slice(0, -1));
+      }
+      return;
+    }
+    setLastFocusedId(item.id);
+    if (shoppingMode && autoAdvance && nextStatus === "bought") {
+      requestAnimationFrame(() => {
+        if (focusNext) {
+          handleNextNeeded(item.id);
+        }
+      });
     }
   };
 
@@ -217,6 +288,38 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
     await fetchData();
   };
 
+  const handleNextNeeded = useCallback(
+    (fromId?: string) => {
+      if (neededIds.length === 0) return;
+      const baseId = fromId ?? lastFocusedId ?? null;
+      const baseIndex = baseId ? neededIds.indexOf(baseId) : -1;
+      const nextIndex = baseIndex >= 0 ? (baseIndex + 1) % neededIds.length : 0;
+      const nextId = neededIds[nextIndex];
+      setLastFocusedId(nextId);
+      const el = itemRefs.current.get(nextId);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    },
+    [neededIds, lastFocusedId]
+  );
+
+  const handleUndo = useCallback(async () => {
+    const { action, stack } = popUndo(undoStack);
+    if (!action) return;
+    setUndoStack(stack);
+    setItems((prev) => applyStatusChange(prev, action.id, action.previousStatus));
+    const response = await fetch(`/api/shopping-lists/${listId}/items/${action.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: action.previousStatus }),
+    });
+    if (!response.ok) {
+      setItems((prev) => applyStatusChange(prev, action.id, action.nextStatus));
+      setUndoStack((prev) => recordUndo(prev, action));
+    }
+  }, [undoStack, listId]);
+
   const handleMultiplierChange = async (
     recipeId: string,
     nextMultiplier: number
@@ -263,6 +366,7 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
             </Button>
             <Button
               variant="secondary"
+              disabled={shoppingMode}
               onClick={async () => {
                 await fetch(`/api/shopping-lists/${listId}`, {
                   method: "PATCH",
@@ -278,6 +382,7 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
             </Button>
             <Button
               variant="destructive"
+              disabled={shoppingMode}
               onClick={async () => {
                 const confirmed = window.confirm(
                   "Delete this shopping list? This cannot be undone."
@@ -293,7 +398,10 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
         </div>
 
         <div className="mt-6 grid gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-4">
+          <div
+            ref={filterRef}
+            className="rounded-2xl border border-amber-100 bg-amber-50/60 p-4"
+          >
             <p className="text-xs uppercase tracking-wide text-amber-700">Filters</p>
             <div className="mt-3 flex flex-wrap gap-3">
               <button
@@ -378,13 +486,20 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
       </section>
 
       <section className="space-y-4">
-        {Object.keys(grouped).length === 0 ? (
+        {grouped.size === 0 ? (
           <div className="rounded-3xl border border-amber-100 bg-white/70 p-8 text-center text-sm text-amber-700">
             No items yet. Add recipes and rebuild to see items.
           </div>
         ) : (
-          Object.entries(grouped).map(([aisleName, statusGroups]) => (
-            <details key={aisleName} className="rounded-3xl border border-amber-100 bg-white/70 p-4 shadow-sm" open>
+          orderedAisles.map((aisleName) => {
+            const statusGroups = grouped.get(aisleName);
+            if (!statusGroups) return null;
+            return (
+            <details
+              key={aisleName}
+              className="rounded-3xl border border-amber-100 bg-white/70 p-4 shadow-sm"
+              open
+            >
               <summary className="cursor-pointer list-none font-display text-xl text-amber-950">
                 {aisleName}
               </summary>
@@ -399,9 +514,36 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
                         {groupItems.map((item) => (
                           <div
                             key={item.id}
+                            ref={(el) => {
+                              if (el) {
+                                itemRefs.current.set(item.id, el);
+                              } else {
+                                itemRefs.current.delete(item.id);
+                              }
+                            }}
                             className={`rounded-2xl border border-amber-100 bg-white p-4 shadow-sm ${
                               shoppingMode ? "text-lg" : "text-sm"
                             }`}
+                            role={shoppingMode ? "button" : undefined}
+                            tabIndex={shoppingMode ? 0 : undefined}
+                            onClick={(event) => {
+                              if (!shoppingMode) return;
+                              const target = event.target as HTMLElement;
+                              if (target.closest("button, a, input, select, summary, details")) {
+                                return;
+                              }
+                              const nextStatus =
+                                item.status === "bought" ? "needed" : "bought";
+                              handleStatusToggle(item, nextStatus, { focusNext: true });
+                            }}
+                            onKeyDown={(event) => {
+                              if (!shoppingMode) return;
+                              if (event.key !== "Enter" && event.key !== " ") return;
+                              event.preventDefault();
+                              const nextStatus =
+                                item.status === "bought" ? "needed" : "bought";
+                              handleStatusToggle(item, nextStatus, { focusNext: true });
+                            }}
                           >
                             <div className="flex flex-wrap items-start justify-between gap-4">
                               <label className="flex items-start gap-3">
@@ -412,7 +554,8 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
                                   onChange={(event) =>
                                     handleStatusToggle(
                                       item,
-                                      event.target.checked ? "bought" : "needed"
+                                      event.target.checked ? "bought" : "needed",
+                                      { focusNext: true }
                                     )
                                   }
                                 />
@@ -433,67 +576,90 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
                                 </div>
                               </label>
                               <div className="flex flex-wrap items-center gap-3">
-                                <button
-                                  type="button"
-                                  className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700"
-                                  onClick={() => {
-                                    const count = sourcesByItem.get(item.id)?.length ?? 0;
-                                    if (count === 0) return;
-                                    const detail = sourcesByItem
-                                      .get(item.id)
-                                      ?.map((source) =>
-                                        `${source.recipes?.title ?? "Recipe"}: ${
-                                          source.original_text ?? ""
-                                        }`
-                                      )
-                                      .join("\n");
-                                    window.alert(detail ?? "No sources");
-                                  }}
-                                >
-                                  Sources {sourcesByItem.get(item.id)?.length ?? 0}
-                                </button>
-                                <select
-                                  className="rounded-full border border-amber-200 bg-white px-3 py-1 text-xs text-amber-700"
-                                  value={item.aisle_id ?? ""}
-                                  onChange={(event) =>
-                                    handleAisleChange(item, event.target.value || null)
-                                  }
-                                >
-                                  <option value="">Other</option>
-                                  {aisles.map((aisle) => (
-                                    <option key={aisle.id} value={aisle.id}>
-                                      {aisle.name}
-                                    </option>
-                                  ))}
-                                </select>
-                                <details className="relative">
-                                  <summary className="cursor-pointer rounded-full border border-amber-200 bg-white px-3 py-1 text-xs text-amber-700">
-                                    ⋯
-                                  </summary>
-                                  <div className="absolute right-0 z-10 mt-2 w-40 rounded-2xl border border-amber-100 bg-white p-2 text-xs shadow-lg">
+                                {shoppingMode ? (
+                                  <button
+                                    type="button"
+                                    className="rounded-full border border-amber-200 bg-white px-3 py-1 text-xs text-amber-700"
+                                    onClick={() => {
+                                      setExpandedItems((prev) => {
+                                        const next = new Set(prev);
+                                        if (next.has(item.id)) {
+                                          next.delete(item.id);
+                                        } else {
+                                          next.add(item.id);
+                                        }
+                                        return next;
+                                      });
+                                    }}
+                                  >
+                                    {expandedItems.has(item.id) ? "Hide" : "More"}
+                                  </button>
+                                ) : null}
+                                {!shoppingMode || expandedItems.has(item.id) ? (
+                                  <>
                                     <button
                                       type="button"
-                                      className="block w-full rounded px-2 py-1 text-left hover:bg-amber-50"
-                                      onClick={() => handleSplit(item)}
+                                      className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700"
+                                      onClick={() => {
+                                        const count = sourcesByItem.get(item.id)?.length ?? 0;
+                                        if (count === 0) return;
+                                        const detail = sourcesByItem
+                                          .get(item.id)
+                                          ?.map((source) =>
+                                            `${source.recipes?.title ?? "Recipe"}: ${
+                                              source.original_text ?? ""
+                                            }`
+                                          )
+                                          .join("\n");
+                                        window.alert(detail ?? "No sources");
+                                      }}
                                     >
-                                      Split
+                                      Sources {sourcesByItem.get(item.id)?.length ?? 0}
                                     </button>
-                                    <button
-                                      type="button"
-                                      className="block w-full rounded px-2 py-1 text-left hover:bg-amber-50"
-                                      onClick={() => handleMerge(item)}
+                                    <select
+                                      className="rounded-full border border-amber-200 bg-white px-3 py-1 text-xs text-amber-700"
+                                      value={item.aisle_id ?? ""}
+                                      onChange={(event) =>
+                                        handleAisleChange(item, event.target.value || null)
+                                      }
                                     >
-                                      Merge
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="block w-full rounded px-2 py-1 text-left hover:bg-amber-50"
-                                      onClick={() => handleMoveToPantry(item)}
-                                    >
-                                      Move to pantry
-                                    </button>
-                                  </div>
-                                </details>
+                                      <option value="">Other</option>
+                                      {aisles.map((aisle) => (
+                                        <option key={aisle.id} value={aisle.id}>
+                                          {aisle.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <details className="relative">
+                                      <summary className="cursor-pointer rounded-full border border-amber-200 bg-white px-3 py-1 text-xs text-amber-700">
+                                        ⋯
+                                      </summary>
+                                      <div className="absolute right-0 z-10 mt-2 w-40 rounded-2xl border border-amber-100 bg-white p-2 text-xs shadow-lg">
+                                        <button
+                                          type="button"
+                                          className="block w-full rounded px-2 py-1 text-left hover:bg-amber-50"
+                                          onClick={() => handleSplit(item)}
+                                        >
+                                          Split
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="block w-full rounded px-2 py-1 text-left hover:bg-amber-50"
+                                          onClick={() => handleMerge(item)}
+                                        >
+                                          Merge
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="block w-full rounded px-2 py-1 text-left hover:bg-amber-50"
+                                          onClick={() => handleMoveToPantry(item)}
+                                        >
+                                          Move to pantry
+                                        </button>
+                                      </div>
+                                    </details>
+                                  </>
+                                ) : null}
                               </div>
                             </div>
                           </div>
@@ -504,7 +670,8 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
                 })}
               </div>
             </details>
-          ))
+          );
+          })
         )}
       </section>
 
@@ -542,11 +709,35 @@ export function ShoppingListDetailClient({ listId }: { listId: string }) {
       </section>
 
       {shoppingMode ? (
-        <div className="sticky bottom-4 flex items-center justify-between rounded-full border border-amber-200 bg-white/90 px-4 py-3 shadow-lg">
+        <div className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-200 bg-white/90 px-4 py-3 shadow-lg">
           <p className="text-sm text-amber-900">Needed remaining: {neededCount}</p>
-          <Button size="sm" onClick={() => setShoppingMode(false)}>
-            Exit
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => handleNextNeeded()}>
+              Next needed
+            </Button>
+            <Button size="sm" variant="secondary" disabled={undoStack.length === 0} onClick={handleUndo}>
+              Undo
+            </Button>
+            <Button
+              size="sm"
+              variant={autoAdvance ? "default" : "secondary"}
+              onClick={() => setAutoAdvance((prev) => !prev)}
+            >
+              {autoAdvance ? "Auto-advance on" : "Auto-advance off"}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                filterRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+            >
+              Filters
+            </Button>
+            <Button size="sm" onClick={() => setShoppingMode(false)}>
+              Exit
+            </Button>
+          </div>
         </div>
       ) : null}
     </div>

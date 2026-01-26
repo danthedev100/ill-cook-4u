@@ -82,7 +82,7 @@ export function RecipeCard({
     <div className="mb-4 break-inside-avoid">
       <div
         className={`group relative overflow-hidden rounded-3xl border border-amber-100 bg-white/90 shadow-sm transition ${
-          canHover ? "hover:-translate-y-1 hover:shadow-md" : ""
+          canHover ? "hover:-translate-y-1 hover:shadow-md hover:scale-[1.01]" : ""
         }`}
         onClick={() => {
           if (!canHover) setExpanded((prev) => !prev);
@@ -123,7 +123,7 @@ export function RecipeCard({
           )}
           {canHover && (
             <div className="pointer-events-none absolute inset-0 flex items-end bg-gradient-to-t from-amber-950/70 via-amber-950/10 to-transparent opacity-0 transition duration-200 group-hover:opacity-100">
-              <div className="pointer-events-auto w-full p-4">
+              <div className="pointer-events-auto w-full origin-bottom scale-95 p-4 transition duration-200 group-hover:scale-100">
                 <p className="line-clamp-1 text-sm text-amber-50">{fallbackDescription}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" onClick={onOpen}>
@@ -133,15 +133,44 @@ export function RecipeCard({
                     Cook
                   </Button>
                   <Button size="sm" variant="secondary" onClick={onAddToList}>
-                    Add
+                    Add to list
                   </Button>
-                  <button
-                    type="button"
-                    onClick={(event) => event.stopPropagation()}
-                    className="rounded-full border border-white/30 px-3 py-1 text-xs font-semibold text-white"
-                  >
-                    ⋯
-                  </button>
+                  {(onEdit || onDelete) && (
+                    <details className="relative">
+                      <summary
+                        onClick={(event) => event.stopPropagation()}
+                        className="cursor-pointer list-none rounded-full border border-white/30 px-3 py-1 text-xs font-semibold text-white"
+                      >
+                        ⋯
+                      </summary>
+                      <div className="absolute right-0 z-10 mt-2 w-32 rounded-2xl border border-amber-100 bg-white p-2 text-xs text-amber-900 shadow-lg">
+                        {onEdit && (
+                          <button
+                            type="button"
+                            className="block w-full rounded px-2 py-1 text-left hover:bg-amber-50"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onEdit();
+                            }}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {onDelete && (
+                          <button
+                            type="button"
+                            className="block w-full rounded px-2 py-1 text-left text-rose-700 hover:bg-rose-50"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onDelete();
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </details>
+                  )}
                 </div>
               </div>
             </div>
@@ -177,7 +206,7 @@ export function RecipeCard({
                 Edit
               </Button>
               <Button size="sm" variant="secondary" onClick={onAddToList}>
-                Add
+                Add to list
               </Button>
               <Button size="sm" variant="destructive" onClick={onDelete}>
                 Delete

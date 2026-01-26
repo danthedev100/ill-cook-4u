@@ -93,6 +93,14 @@ export function RecipeDetailClient({
   const stepStorageKey = `recipe:${recipe.id}:steps`;
   const notesStorageKey = `recipe:${recipe.id}:notes`;
   const compactStorageKey = `recipe:${recipe.id}:steps-compact`;
+  const sourceDomain = useMemo(() => {
+    if (!recipe.source_url) return null;
+    try {
+      return new URL(recipe.source_url).hostname.replace(/^www\./, "");
+    } catch {
+      return null;
+    }
+  }, [recipe.source_url]);
 
   const scaledIngredients = useMemo(
     () =>
@@ -279,6 +287,11 @@ export function RecipeDetailClient({
               {recipe.servings ? (
                 <span className="rounded-full border border-amber-200 bg-white px-3 py-1 text-xs text-amber-800">
                   {recipe.servings} servings
+                </span>
+              ) : null}
+              {sourceDomain ? (
+                <span className="rounded-full border border-amber-200 bg-white px-3 py-1 text-xs text-amber-800">
+                  {sourceDomain}
                 </span>
               ) : null}
             </div>

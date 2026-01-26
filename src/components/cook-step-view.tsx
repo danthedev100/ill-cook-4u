@@ -31,6 +31,7 @@ export function CookStepView({ steps, title, exitHref }: CookStepViewProps) {
   >([]);
   const [toast, setToast] = useState<string | null>(null);
   const [keepAwake, setKeepAwake] = useState(false);
+  const [tapToAdvance, setTapToAdvance] = useState(false);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const goNext = () => setIndex((prev) => Math.min(prev + 1, steps.length - 1));
@@ -251,7 +252,18 @@ export function CookStepView({ steps, title, exitHref }: CookStepViewProps) {
   }, [toast]);
 
   return (
-    <div className="flex min-h-screen flex-col items-center bg-amber-50 px-6 pb-24 pt-12 text-center">
+    <div
+      className="flex min-h-screen flex-col items-center bg-amber-50 px-6 pb-24 pt-12 text-center"
+      onClick={(event) => {
+        if (!tapToAdvance) return;
+        if (index >= steps.length - 1) return;
+        const target = event.target as HTMLElement;
+        if (target.closest("button, a, input, select, textarea, summary, details")) {
+          return;
+        }
+        goNext();
+      }}
+    >
       <div className="w-full max-w-4xl">
         <div className="flex items-center justify-between">
           <p className="text-sm font-semibold uppercase tracking-[0.3em] text-amber-700">
@@ -373,6 +385,12 @@ export function CookStepView({ steps, title, exitHref }: CookStepViewProps) {
           <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={markDone}>
               {doneSteps.includes(index) ? "Undo" : "Mark done"}
+            </Button>
+            <Button
+              variant={tapToAdvance ? "default" : "secondary"}
+              onClick={() => setTapToAdvance((prev) => !prev)}
+            >
+              {tapToAdvance ? "Tap to advance on" : "Tap to advance off"}
             </Button>
             <Button onClick={goNext} disabled={index === steps.length - 1}>
               Next

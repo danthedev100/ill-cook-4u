@@ -35,7 +35,7 @@ export async function PATCH(
     .update(parsed.data)
     .eq("id", itemId)
     .eq("shopping_list_id", id)
-    .select("id, status, aisle_id")
+    .select("id, status, aisle_id, canonical_name")
     .single();
 
   if (error) {
@@ -78,6 +78,32 @@ export async function PATCH(
           unit_norm: itemDetails.unit_norm,
           quantity_on_hand: quantityOnHand,
         });
+      }
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(parsed.data, "aisle_id")) {
+    const canonicalName = data?.canonical_name ?? null;
+    if (canonicalName) {
+      if (parsed.data.aisle_id) {
+        await supabase
+          .from("aisle_mappings")
+          .delete()
+          .eq("user_id", user.id)
+          .eq("canonical_name", canonicalName);
+        await supabase.from("aisle_mappings").insert({
+          user_id: user.id,
+          canonical_name: canonicalName,
+          aisle_id: parsed.data.aisle_id,
+          confidence: 1,
+          source: "manual",
+        });
+      } else {
+        await supabase
+          .from("aisle_mappings")
+          .delete()
+          .eq("user_id", user.id)
+          .eq("canonical_name", canonicalName);
       }
     }
   }

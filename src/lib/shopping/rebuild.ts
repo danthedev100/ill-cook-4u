@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { buildShoppingListItems } from "./consolidate";
+import { applyAisleMapping } from "./aisle-mapping";
 import { applyShoppingListItems } from "./supabase";
 
 export async function rebuildShoppingList(
@@ -85,6 +86,15 @@ export async function rebuildShoppingList(
     ingredient_canonicals: canonicals ?? [],
     aisle_mappings: aisleMappings ?? [],
   });
+
+  if (aisleMappings && aisleMappings.length > 0) {
+    result.shopping_items = applyAisleMapping(
+      result.shopping_items,
+      aisleMappings
+        .filter((row) => row.canonical_name && row.aisle_id)
+        .map((row) => ({ canonical_name: row.canonical_name, aisle_id: row.aisle_id }))
+    );
+  }
 
   const { data: existingItems } = await supabase
     .from("shopping_items")
